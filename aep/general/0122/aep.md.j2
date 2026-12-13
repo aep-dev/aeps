@@ -309,12 +309,15 @@ string parent = 1 [
 ```
 
 **Note:** Fields **should not** be called `parent` except for this purpose. For
+other use cases, use a synonymous term if possible.
 
 {% tab oas %}
 
 When defining a method that retrieves resources from a collection or adds a new
 resource to a collection (such as `ListBooks` or `CreateBook`), the path of the
-parent resource **must** be a prefix to the path of the collection:
+parent resource **must** be a prefix to the path of the collection. A separate
+`parent` field is not required in OpenAPI because the parent is already
+represented in the HTTP path:
 
 ```
 # ListBooks
@@ -326,7 +329,12 @@ POST /v1/publishers/{publisher_id}/books
 
 {% endtabs %}
 
-other use cases, use a synonymous term if possible.
+### Extracting a resource's parent
+
+For any use cases in which the parent is needed, it may be extracted from a
+resource path (or HTTP path) by removing the trailing collection and ID suffix.
+For example, given `publishers/123/books/les-miserables`, removing
+`books/les-miserables` yields the parent `publishers/123`.
 
 ### Fields representing another resource
 
