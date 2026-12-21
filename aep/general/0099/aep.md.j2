@@ -1,0 +1,135 @@
+# Structured filters
+
+AEP-160 defines filtering as a [CEL][] expression in a `string filter` field. A
+string is easy to evolve, but no schema can validate it, a generated client can
+only type it as a string, and every caller that builds one has to get the
+syntax right by hand. Callers that are programs, such as client libraries,
+query builders and language models calling an API as a tool, are better served
+by a filter that is a JSON document with a published schema. This AEP describes
+how an API offers one.
+
+## Guidance
+
+APIs **may** accept a structured filter on methods that query a collection. If
+they do, they **should** follow the guidance here. A structured filter does not
+replace AEP-160, and an API **may** offer both.
+
+### Grammar
+
+A structured filter **should** be an [OpenPredicate][] document: a JSON object
+whose members are field paths and logical operators. Sibling members are
+combined with AND, and a bare scalar means equality.
+
+For example, given the resources
+`[{name: "dog" legs: 4}, {name: "cat" legs: 4}, {name: "fish" legs: 0}]`, the
+filter `{"legs": {"$gte": 2}, "name": {"$ne": "cat"}}` would result in only the
+"dog" resource being returned by the method.
+
+The meaning of each operator, including how it treats null and missing fields,
+is defined by the OpenPredicate specification. An API **must not** give an
+operator a different meaning.
+
+### Request
+
+{% tab proto %}
+
+The request message **should** have exactly one structured filter field,
+`google.protobuf.Struct filter`.
+
+{% tab oas %}
+
+The filter **should** be the `filter` member of the request body.
+
+```http
+POST /v1/publishers/{publisher_id}/books:search HTTP/2
+Host: bookstore.example.com
+Content-Type: application/json
+
+{
+  "filter": { "edition_count": { "$gte": 2 } },
+  "max_page_size": 20
+}
+```
+
+{% endtabs %}
+
+### Documenting filters
+
+An API **should** publish, for each collection, which fields can be filtered
+and which operators each field accepts. It **should** do so as a JSON Schema
+for the `filter` field: in OpenAPI, the schema of the `filter` member. A field
+or an operator that the schema leaves out is not filterable. An OpenPredicate
+[generator][] derives this schema from the resource's own schema, so it cannot
+drift from the resource.
+
+### Limitations
+
+An API **may** accept only some operators, and a different set on each field.
+It **must** reject a filter that uses a field or an operator it does not
+accept, and **must not** ignore the clause instead. Ignoring a clause widens
+the result set without telling the caller.
+
+An API **must** bound the nesting depth, the number of clauses and the length
+of sets in a filter, and **must** reject a filter that exceeds a bound rather
+than truncate it. An API **must not** interpolate operand values into a backend
+query.
+
+### Errors
+
+A rejected filter **must** error with `INVALID_ARGUMENT / 400`. The error
+response (AEP-193) **should** say which of these conditions applies, as its
+`type`: `malformed-query`, `unknown-field`, `unsupported-operator`,
+`invalid-operand` or `query-too-complex`. It **should** carry a `pointer`, an
+[RFC 6901][] JSON Pointer to the offending clause, and **should** carry what
+the caller needs to correct it.
+
+```json
+{
+  "type": "https://openpredicate.tech/problems/unknown-field",
+  "status": 400,
+  "title": "Unknown field",
+  "detail": "'published' is not a filterable field on books.",
+  "pointer": "/filter/published",
+  "queryableFields": ["title", "author", "edition_count"]
+}
+```
+
+## Rationale
+
+A JSON filter can be validated against a schema before it runs, generates typed
+clients, and can be used unchanged as the input schema of a tool an agent
+calls, for example over the Model Context Protocol. Its errors can point into
+the document, so a caller can repair a filter in one round trip.
+
+OpenPredicate is offered as prior art, not as a settled choice. It is a JSON
+Schema (draft 2020-12) with a normative specification, MIT-licensed, with
+conformance vectors and implementations in JavaScript, Python and Java. Its
+error conditions are already RFC 9457 problem types, the format AEP-193 uses.
+This AEP could instead define its own grammar, or state only the properties
+above and leave the grammar to each API.
+
+### Open questions
+
+- AEP-136 says a custom method that replaces Get or List, such as `Search`,
+  **should** use `GET` with no body. A structured filter needs a body. The
+  options are `POST`, as AEP-231 allows for batch get, or the HTTP `QUERY`
+  method, which is safe and idempotent and takes a body.
+- AEP-132 already names the string field `filter`. A method that accepts both
+  needs a second name.
+- A `google.protobuf.Struct` loses the schema's typing. A protobuf message for
+  the grammar is possible, but it is recursive.
+- Whether this AEP pins a grammar, or only the properties a grammar must have.
+
+## History
+
+Documenting which fields and operations a filter supports was discussed in
+[aep-dev/aeps#324][], and deferred to the 2027 edition. This draft is offered
+as input to that work.
+
+<!-- prettier-ignore-start -->
+[cel]: https://github.com/google/cel-spec
+[OpenPredicate]: https://openpredicate.tech/spec/
+[generator]: https://gh.ali360.cloudns.ch/OpenPredicate/open-predicate/blob/main/tools/generate-filter-schema.mjs
+[RFC 6901]: https://www.rfc-editor.org/rfc/rfc6901
+[aep-dev/aeps#324]: https://gh.ali360.cloudns.ch/aep-dev/aeps/pull/324
+<!-- prettier-ignore-end -->
